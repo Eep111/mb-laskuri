@@ -107,7 +107,7 @@
   // ja oletuskomissio (LAY_COMMISSION = 0.04).
   var TARGETS = [500, 650, 850, 1000, 1150, 1350];
   // Lisäksi napit noin näille vastuille (17.12.2026). Back-panos pyöristetään
-  // 50 €:oon, joten vastuu on lähin, joka tasaluvuin panoksin on mahdollinen.
+  // tasalukuun (roundStake), joten vastuu on lähin tasaluvuin panoksin mahdollinen.
   var LIABILITY_TARGETS = [500, 1500];
   var DEFAULT_COMMISSION_PCT = 4;
   var STAKE_ROUNDING = 50;
@@ -135,14 +135,25 @@
     el.className = value >= 0.005 ? "pos" : value <= -0.005 ? "neg" : "";
   }
 
+  // Panoksen pyöristys kuten botissa (run.ts → roundStake, 17.12.2026):
+  // alle 300 €:n panokset 20 €:n tarkkuudella, muuten 50 €:n.
+  var SMALL_STAKE_ROUNDING = 20;
+  var SMALL_STAKE_LIMIT = 300;
+
+  function roundStake(raw) {
+    var small = Math.round(raw / SMALL_STAKE_ROUNDING) * SMALL_STAKE_ROUNDING;
+    if (small < SMALL_STAKE_LIMIT) return small;
+    return Math.round(raw / STAKE_ROUNDING) * STAKE_ROUNDING;
+  }
+
   function stakeForTarget(target, backOdds) {
-    return Math.round(target / (backOdds - 1) / STAKE_ROUNDING) * STAKE_ROUNDING;
+    return roundStake(target / (backOdds - 1));
   }
 
   // Back-panos, jolla vastuu on mahdollisimman lähellä annettua summaa.
   // Vastuu = b / (l − c) × panos × (l − 1)  →  panos = vastuu × (l − c) / (b × (l − 1)).
   function stakeForLiability(liability, b, l, c) {
-    return Math.round((liability * (l - c)) / (b * (l - 1)) / STAKE_ROUNDING) * STAKE_ROUNDING;
+    return roundStake((liability * (l - c)) / (b * (l - 1)));
   }
 
   // Nappien back-panokset: botin tavoitteet + noin-vastuut, samat panokset
