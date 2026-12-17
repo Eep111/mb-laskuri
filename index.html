@@ -103,8 +103,12 @@
 <div class="toast" id="toast">Kopioitu</div>
 
 <script>
-  // Botin hälytysten tavoitteet (run.ts → SCENARIOS) ja oletuskomissio (LAY_COMMISSION = 0.04).
-  var TARGETS = [650, 850, 1000, 1150, 1350];
+  // Botin hälytysten tavoitteet (run.ts → SCENARIOS, €500 lisätty 17.12.2026)
+  // ja oletuskomissio (LAY_COMMISSION = 0.04).
+  var TARGETS = [500, 650, 850, 1000, 1150, 1350];
+  // Lisäksi napit noin näille vastuille (17.12.2026). Back-panos pyöristetään
+  // 50 €:oon, joten vastuu on lähin, joka tasaluvuin panoksin on mahdollinen.
+  var LIABILITY_TARGETS = [500, 1500];
   var DEFAULT_COMMISSION_PCT = 4;
   var STAKE_ROUNDING = 50;
 
@@ -135,26 +139,49 @@
     return Math.round(target / (backOdds - 1) / STAKE_ROUNDING) * STAKE_ROUNDING;
   }
 
+  // Back-panos, jolla vastuu on mahdollisimman lähellä annettua summaa.
+  // Vastuu = b / (l − c) × panos × (l − 1)  →  panos = vastuu × (l − c) / (b × (l − 1)).
+  function stakeForLiability(liability, b, l, c) {
+    return Math.round((liability * (l - c)) / (b * (l - 1)) / STAKE_ROUNDING) * STAKE_ROUNDING;
+  }
+
+  // Nappien back-panokset: botin tavoitteet + noin-vastuut, samat panokset
+  // vain kerran, pienimmästä suurimpaan (vastuu kasvaa panoksen mukana).
+  function chipStakes(b, l, c, layOk) {
+    var stakes = TARGETS.map(function (t) { return stakeForTarget(t, b); });
+    if (layOk) {
+      LIABILITY_TARGETS.forEach(function (v) { stakes.push(stakeForLiability(v, b, l, c)); });
+    }
+    var seen = {};
+    return stakes
+      .filter(function (s) {
+        if (!(s > 0) || seen[s]) return false;
+        seen[s] = true;
+        return true;
+      })
+      .sort(function (x, y) { return x - y; });
+  }
+
   var currentLay = null;
 
   function render() {
     var b = num($("b").value), l = num($("l").value), s = num($("s").value), c = num($("c").value) / 100;
 
-    // Napit näyttävät vain vastuun. Jokainen nappi vastaa yhtä botin voittotavoitetta
-    // (TARGETS), ja painallus asettaa sitä vastaavan back-panoksen. Jos kaksi tavoitetta
-    // pyöristyy samaan panokseen, näytetään vain yksi nappi.
+    // Napit näyttävät vain vastuun. Napit vastaavat botin voittotavoitteita (TARGETS)
+    // sekä noin €500:n ja €1500:n vastuuta (LIABILITY_TARGETS); painallus asettaa
+    // napin back-panoksen. Jos useampi pyöristyy samaan panokseen, nappi näytetään kerran.
     var layOk = l > 1 && c >= 0 && c < 1 && l - c > 0;
-    var chipsHtml = "", seenStakes = {};
-    TARGETS.forEach(function (t) {
-      var stake = b > 1 ? stakeForTarget(t, b) : null;
-      if (stake !== null && seenStakes[stake]) return;
-      if (stake !== null) seenStakes[stake] = true;
-      var on = stake !== null && stake === s;
-      var text = stake !== null && stake > 0 && layOk
-        ? "Vastuu €" + Math.round((b / (l - c)) * stake * (l - 1)).toLocaleString("fi-FI")
-        : "Vastuu –";
-      chipsHtml += '<button type="button" class="chip' + (on ? " on" : "") + '" data-target="' + t + '">' + text + "</button>";
-    });
+    var chipsHtml = "";
+    if (b > 1) {
+      chipStakes(b, l, c, layOk).forEach(function (stake) {
+        var text = layOk
+          ? "Vastuu €" + Math.round((b / (l - c)) * stake * (l - 1)).toLocaleString("fi-FI")
+          : "Vastuu –";
+        chipsHtml += '<button type="button" class="chip' + (stake === s ? " on" : "") + '" data-stake="' + stake + '">' + text + "</button>";
+      });
+    } else {
+      TARGETS.forEach(function () { chipsHtml += '<button type="button" class="chip" disabled>Vastuu –</button>'; });
+    }
     $("chips").innerHTML = chipsHtml;
 
     var valid = b > 1 && l > 1 && s > 0 && c >= 0 && c < 1 && l - c > 0;
@@ -219,10 +246,8 @@
 
   $("chips").addEventListener("click", function (e) {
     var btn = e.target.closest(".chip");
-    if (!btn) return;
-    var b = num($("b").value);
-    if (!(b > 1)) return;
-    $("s").value = String(stakeForTarget(Number(btn.getAttribute("data-target")), b));
+    if (!btn || !btn.hasAttribute("data-stake")) return;
+    $("s").value = btn.getAttribute("data-stake");
     render();
   });
 
