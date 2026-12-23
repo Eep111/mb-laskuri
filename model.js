@@ -42,15 +42,17 @@ const EP=(()=>{
   const KAV=.957;
   // Suunnitelma: {now: % suljetaan heti, to: 1|0|-1|null tavoite, by: minuutti jolloin suljetaan viimeistään|null, max: odota vain jos 2 maalin johto tulee tähän mennessä|null}
   // Tulos: lista [todennäköisyys, luokka, O1, O2] – luokat: 0 ei laukea, 1 suljettu heti, 2 tavoite tuli, 3 aikaraja, 4 joukkue voitti, 5 ei voittanut
+  // Jos reilu kerroin on alle 1,01, cash outia ei voi tehdä: veto jää loppuun (luokka 4 tai 5, O1 = 0).
+  const none=x=>x.p>1/1.01;
   function outcomes(w,P){
     const R=[[1-w.up,0,0,0]],sh=P.now/100;
-    for(let m=1;m<=END;m++){const t=w.trig[m];if(t<1e-9)continue;const O1=w.M[m][2].O;if(sh>=1||(P.max&&m>P.max)||(P.by&&m>=P.by)){R.push([t,1,O1,O1]);continue}
+    for(let m=1;m<=END;m++){const t=w.trig[m];if(t<1e-9)continue;const A=w.M[m][2],O1=none(A)?0:A.O;if(sh>=1||(P.max&&m>P.max)||(P.by&&m>=P.by)){if(O1)R.push([t,1,O1,O1]);else R.push([t*A.p,4,0,0],[t*(1-A.p),5,0,0]);continue}
       let s=new Float64Array(15);s[8]=1;const T=P.to,lim=P.by||END;                        // indeksi 6 = tasan
       for(let n=m;n<=lim;n++){const o=new Float64Array(19);for(let i=0;i<15;i++)if(s[i])for(let e=0;e<5;e++)o[Math.min(14,Math.max(0,i+e-2))]+=s[i]*(n===m?w.half:w.post)[n][e];
-        s=o.slice(0,15);if(T!==null)for(let i=0;i<=6+T;i++)if(s[i]>0){if(n<END){const z=T===1?KAV:1;R.push([t*s[i]*z,2,O1,w.M[n][Math.max(-3,i-6)].O]);if(z<1)R.push([t*s[i]*(1-z),4,O1,0])}else R.push([t*s[i],i>6?4:5,O1,0]);s[i]=0}}
-      for(let i=0;i<15;i++)if(s[i]>1e-12){const d=i-6;if(P.by)R.push([t*s[i],3,O1,w.W[lim][Math.max(-3,Math.min(6,d))].O]);else R.push([t*s[i],d>0?4:5,O1,0])}}
+        s=o.slice(0,15);if(T!==null)for(let i=0;i<=6+T;i++)if(s[i]>0){if(n<END){const z=T===1?KAV:1;const x=w.M[n][Math.max(-3,i-6)],q=t*s[i]*z;if(none(x))R.push([q*x.p,4,O1,0],[q*(1-x.p),5,O1,0]);else R.push([q,2,O1,x.O]);if(z<1)R.push([t*s[i]*(1-z),4,O1,0])}else R.push([t*s[i],i>6?4:5,O1,0]);s[i]=0}}
+      for(let i=0;i<15;i++)if(s[i]>1e-12){const d=i-6;if(P.by){const x=w.W[lim][Math.max(-3,Math.min(6,d))],q=t*s[i];if(none(x))R.push([q*x.p,4,O1,0],[q*(1-x.p),5,O1,0]);else R.push([q,3,O1,x.O])}else R.push([t*s[i],d>0?4:5,O1,0])}}
     return R}
-  function value(b,P,r){if(r[1]===0)return b.q;const sh=r[1]===1?1:P.now/100,n1=sh*b.Ls*(1-b.L/r[2]);const n2=r[1]===1?0:(1-sh)*(r[1]===4?-b.Ls*(b.L-1):r[1]===5?b.Ls:b.Ls*(1-b.L/r[3]));return b.win+net(n1+n2)}
+  function value(b,P,r){if(r[1]===0)return b.q;const sh=r[1]===1?1:r[2]?P.now/100:0,n1=sh?sh*b.Ls*(1-b.L/r[2]):0;const n2=r[1]===1?0:(1-sh)*(r[1]===4?-b.Ls*(b.L-1):r[1]===5?b.Ls:b.Ls*(1-b.L/r[3]));return b.win+net(n1+n2)}
   function evaluate(b,w,P,R){R=R||outcomes(w,P);let ev=0,v2=0,mn=1e9,mx=-1e9;const cat=[0,1,2,3,4,5].map(()=>[0,0]),d=[];
     for(const r of R){const v=value(b,P,r);ev+=r[0]*v;v2+=r[0]*v*v;cat[r[1]][0]+=r[0];cat[r[1]][1]+=r[0]*v;d.push([v,r[0]]);if(r[0]>1e-7){mn=Math.min(mn,v);mx=Math.max(mx,v)}}
     const u=b.S*b.B*w.fail;return{R,d,ev,lo:ev-u*(1-FL),hi:ev+u*(FH-1),sd:Math.sqrt(Math.max(0,v2-ev*ev)),mn,mx,cat:cat.map(c=>({p:c[0],v:c[0]?c[1]/c[0]:0}))}}
